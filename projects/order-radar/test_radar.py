@@ -529,6 +529,13 @@ async def check_web():
                      *(f"/finance?tab={t}" for t in ("forecast", "payments", "awaiting", "potential", "workload", "closed"))):
             resp = await client.get(path)
             assert resp.status == 200, (path, resp.status, (await resp.text())[:300])
+        _p = await (await client.get("/api/pulse")).json()
+        assert _p["v"] == db.pulse() and "data-live" in await (await client.get("/orders")).text()
+        _before = db.pulse()
+        _st = db.get_order(oid)["status"]
+        db.set_order_status(oid, "hidden" if _st != "hidden" else "new")
+        assert db.pulse() != _before                                                 # скрыли заказ — страница обновится
+        db.set_order_status(oid, _st)
         page = await (await client.get("/orders")).text()
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page and "<script>alert(1)" not in page
         page = await (await client.get(f"/orders/{oid}")).text()

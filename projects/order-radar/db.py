@@ -617,6 +617,17 @@ def delete_word(kind: str, word: str) -> None:
 _PAID_SUB = "COALESCE((SELECT SUM(amount) FROM payments WHERE project_id = p.id), 0)"
 
 
+def pulse() -> str:
+    """Короткий «отпечаток» данных: меняется, когда пришёл новый заказ, сменился статус или прошёл опрос бирж.
+    Страницы админки сверяют его раз в 20 секунд и сами обновляются."""
+    with closing(_conn()) as conn:
+        last_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM orders").fetchone()[0]
+        statuses = conn.execute("SELECT group_concat(status || '=' || n) FROM "
+                                "(SELECT status, COUNT(*) AS n FROM orders GROUP BY status ORDER BY status)").fetchone()[0]
+        deals = conn.execute("SELECT COUNT(*) || '-' || COALESCE(MAX(updated_at), '') FROM projects").fetchone()[0]
+    return f"{last_id}:{statuses or ''}:{deals}"
+
+
 def overview() -> dict:
     month = date.today().strftime("%Y-%m")
     with closing(_conn()) as conn:

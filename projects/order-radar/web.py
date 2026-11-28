@@ -122,6 +122,12 @@ async def home(request: web.Request):
     )
 
 
+async def pulse(request: web.Request):
+    """Для автообновления страниц: изменились ли данные (новые заказы, статусы, сделки)."""
+    return web.json_response({"v": db.pulse(), "last_poll": db.get_setting("last_poll")},
+                             headers={"Cache-Control": "no-store"})
+
+
 async def analytics(request: web.Request):
     return render(request, "analytics.html", s=db.overview(), funnel=db.funnel(), by_source=db.responses_by_source(),
                   follow_ups=db.follow_ups(), categories=db.top_categories(8), ai_stats=db.ai_stats())
@@ -551,7 +557,7 @@ def create_app() -> web.Application:
     app = web.Application(middlewares=[auth])
     app.add_routes([
         web.get("/login", login), web.post("/login", login), web.post("/logout", logout),
-        web.get("/", home), web.get("/analytics", analytics), web.get("/clients", clients), web.get("/search", search),
+        web.get("/", home), web.get("/api/pulse", pulse), web.get("/analytics", analytics), web.get("/clients", clients), web.get("/search", search),
         web.get("/orders", orders), web.post("/orders/status", order_status),
         web.post("/orders/{id:\\d+}/respond", order_respond), web.get("/orders/{id:\\d+}", order_page),
         web.post("/orders/{id:\\d+}/ai", order_ai), web.post("/orders/{id:\\d+}/advice", order_advice),

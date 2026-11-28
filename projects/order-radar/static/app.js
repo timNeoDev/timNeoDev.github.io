@@ -13,6 +13,32 @@ document.querySelectorAll('[data-copy], [data-copy-text]').forEach(btn => {
   });
 });
 
+// Автообновление: раз в 20 секунд спрашиваем сервер, не пришло ли нового; если пришло — перезагружаем страницу.
+// Не мешаем, пока вы что-то печатаете или выделяете текст, — обновим, как только закончите.
+if (document.body.hasAttribute('data-live')) {
+  let known = null, pending = false;
+  const busy = () => {
+    const el = document.activeElement;
+    return (el && el.matches('input, textarea, select') && el.type !== 'submit')
+      || String(window.getSelection()).length > 0;
+  };
+  const tryReload = () => { if (pending && !document.hidden && !busy()) location.reload(); };
+  const check = async () => {
+    try {
+      const r = await fetch('/api/pulse', {cache: 'no-store', credentials: 'same-origin'});
+      if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) return;
+      const {v} = await r.json();
+      if (known === null) known = v;
+      else if (v !== known) pending = true;
+      tryReload();
+    } catch (e) { /* сервер перезапускается — попробуем позже */ }
+  };
+  check();
+  setInterval(check, 20000);
+  setInterval(tryReload, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+}
+
 // Подтверждение удаления
 document.querySelectorAll('form[data-confirm]').forEach(form => {
   form.addEventListener('submit', e => {

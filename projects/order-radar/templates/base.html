@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/style.css?v={{ static_v }}">
   <link rel="stylesheet" href="/static/theme.css?v={{ static_v }}">
 </head>
-<body>
+<body{% if path in ("/", "/orders", "/deals", "/responses") %} data-live{% endif %}>
 <div class="layout">
   <nav class="sidebar" aria-label="Разделы">
     <div class="brand"><img class="brand-logo" src="/static/logo.svg?v={{ static_v }}" alt="" width="34" height="34"><span>Lastix<b>Parser</b></span></div>
