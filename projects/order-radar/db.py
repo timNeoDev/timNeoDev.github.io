@@ -35,6 +35,7 @@ AI_COLUMNS = (("ai_score", "INTEGER"), ("ai_hot", "INTEGER DEFAULT 0"), ("ai_sum
 CLIENT_COLUMNS = (("client_name", "TEXT"), ("client_url", "TEXT"), ("client_orders", "INTEGER"),
                   ("client_hired", "INTEGER"), ("client_note", "TEXT"), ("term_days", "TEXT"), ("expires_at", "TEXT"),
                   ("price_note", "TEXT"))
+REPLY_COLUMNS = (("reply_sent", "TEXT"),)  # текст отклика, который подготовил радар
 CLIENT_KEYS = tuple(c for c, _ in CLIENT_COLUMNS)
 # Числовые настройки (форма «Общие»). ai_min_score — присылать в бот заказы с оценкой ИИ от N из 10 (0 — все);
 # quiet_from/quiet_to — тихие часы (одинаковые — выключены); nudge_hours — через сколько часов после отклика
@@ -48,7 +49,7 @@ DEFAULT_SCAM_WORDS = ["тестовое задание бесплатно", "б�
 
 DEFAULT_TEMPLATES = [
     ("Telegram-бот", "Здравствуйте! Сделаю бота под вашу задачу на Python (aiogram 3): удобное меню, база данных, "
-                     "уведомления администратору. Пример моего бота для записи клиентов: https://t.me/zayavki_demo_pro_bot. "
+                     "уведомления администратору. "
                      "Портфолио: https://timneodev.github.io/. Срок — от 3 дней. Подскажите, пожалуйста, детали задачи?"),
     ("Лендинг", "Здравствуйте! Сверстаю адаптивный лендинг: быстрый, аккуратный, с формой заявки. "
                 "Пример работы: https://timneodev.github.io/projects/coffee-landing/. Срок — 5–7 дней. "
@@ -67,8 +68,8 @@ TEMPLATE_NICHES = {
 NICHE_TEMPLATES = [
     ("Бот — с подстановкой", "Telegram-боты", "бот, telegram, телеграм, aiogram, mini app",
      "Здравствуйте, {имя}! По задаче «{задача}»: сделаю бота на Python (aiogram 3) — меню, база данных, "
-     "уведомления администратору, всё по вашему сценарию. Пример бота для записи клиентов: "
-     "https://t.me/zayavki_demo_pro_bot. Срок — {срок}, стоимость — {цена}. Подскажите, какие разделы нужны в первую очередь?"),
+     "уведомления администратору, всё по вашему сценарию. "
+     "Срок — {срок}, стоимость — {цена}. Подскажите, какие разделы нужны в первую очередь?"),
     ("Сайт — с подстановкой", "Сайты", "лендинг, сайт, верстк, landing, одностранич",
      "Здравствуйте, {имя}! Возьмусь за «{задача}»: адаптивная вёрстка, быстрая загрузка, форма заявки. "
      "Пример работы: https://timneodev.github.io/projects/coffee-landing/. Срок — {срок}, стоимость — {цена}. "
@@ -155,7 +156,7 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE projects ADD COLUMN {col} {ddl}")
         # Разбор заказа нейросетью и скорость доставки уведомления
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)")}
-        for col, ddl in AI_COLUMNS + (("delay_sec", "INTEGER"),) + CLIENT_COLUMNS:
+        for col, ddl in AI_COLUMNS + (("delay_sec", "INTEGER"),) + CLIENT_COLUMNS + REPLY_COLUMNS:
             if col not in cols:
                 conn.execute(f"ALTER TABLE orders ADD COLUMN {col} {ddl}")
         conn.execute("UPDATE projects SET stage = 'dialog' WHERE stage = 'lead'")
@@ -173,6 +174,13 @@ def init_db() -> None:
         for title, (niche, words) in TEMPLATE_NICHES.items():  # стандартным шаблонам — ниша, если её ещё нет
             conn.execute("UPDATE templates SET niche = ?, words = ? WHERE title = ? AND niche = '' AND words = ''",
                          (niche, words, title))
+        if not conn.execute("SELECT 1 FROM settings WHERE key = 'no_demo_bot_v1'").fetchone():
+            for sentence in ("Пример моего бота для записи клиентов: https://t.me/zayavki_demo_pro_bot. ",
+                             "Пример бота для записи клиентов: https://t.me/zayavki_demo_pro_bot. "):
+                conn.execute("UPDATE templates SET body = REPLACE(body, ?, '')", (sentence,))
+            conn.execute("UPDATE settings SET value = REPLACE(value, ' (https://t.me/zayavki_demo_pro_bot)', '') "
+                         "WHERE key = 'ai_about'")
+            conn.execute("INSERT INTO settings VALUES ('no_demo_bot_v1', '1')")
         if not conn.execute("SELECT 1 FROM settings WHERE key = 'tpl_niches_v1'").fetchone():
             conn.executemany("INSERT INTO templates (title, niche, words, body) VALUES (?, ?, ?, ?)", NICHE_TEMPLATES)
             conn.execute("INSERT INTO settings VALUES ('tpl_niches_v1', '1')")
@@ -443,11 +451,15 @@ def save_deal(data: dict, deal_id: int | None = None) -> int:
         return cur.lastrowid
 
 
-def deal_from_order(order_id: int) -> int:
-    """Отклик на заказ биржи: создаёт сделку «Отклик отправлен» (или возвращает уже созданную)."""
+def deal_from_order(order_id: int, reply_text: str = "") -> int:
+    """Отклик на заказ биржи: создаёт сделку «Отклик отправлен» (или возвращает уже созданную).
+    reply_text — подготовленный радаром текст отклика (для отчёта «что я отправил»)."""
     o = get_order(order_id)
     if not o:
         raise ValueError(f"заказ {order_id} не найден")
+    if reply_text:
+        with closing(_conn()) as conn, conn:
+            conn.execute("UPDATE orders SET reply_sent = COALESCE(reply_sent, ?) WHERE id = ?", (reply_text, order_id))
     with closing(_conn()) as conn:
         row = conn.execute("SELECT id FROM projects WHERE order_id = ?", (order_id,)).fetchone()
     if row:
@@ -691,6 +703,34 @@ def week_stats(days_ago: int = 0) -> dict:
             "income": q(f"SELECT SUM(amount) FROM payments WHERE paid_on BETWEEN date('now', 'localtime', ?) "
                         "AND date('now', 'localtime', ?)", start, end),
             "best_source": f"{best['source']} ({best['n']})" if best else "—",
+        }
+
+
+def responses_report(days: int = 7, limit: int = 50) -> dict:
+    """Отчёт по откликам за последние days дней: сколько, во что обошлись, кто ответил, что взяли; список откликов."""
+    since = f"-{days} days"
+    answered = ("dialog", "clarify", "approval", *WORK_STAGES, "paid")
+    with closing(_conn()) as conn:
+        q = lambda sql: conn.execute(sql, (since,)).fetchone()[0] or 0
+        base = "FROM projects WHERE via_response = 1 AND created_at >= datetime('now', 'localtime', ?)"
+        rows = conn.execute(
+            "SELECT p.id AS deal_id, p.title, p.source, p.stage, p.created_at, p.price, p.response_cost, "
+            "o.id AS order_id, o.link, o.ai_score, o.reply_sent "
+            "FROM projects p LEFT JOIN orders o ON o.id = p.order_id "
+            "WHERE p.via_response = 1 AND p.created_at >= datetime('now', 'localtime', ?) "
+            "ORDER BY p.created_at DESC LIMIT ?", (since, limit)).fetchall()
+        by_source = conn.execute(f"SELECT source, COUNT(*) AS n {base} GROUP BY source ORDER BY n DESC",
+                                 (since,)).fetchall()
+        return {
+            "days": days, "total": q(f"SELECT COUNT(*) {base}"),
+            "today": conn.execute("SELECT COUNT(*) FROM projects WHERE via_response = 1 "
+                                  "AND date(created_at) = date('now', 'localtime')").fetchone()[0],
+            "cost": q(f"SELECT SUM(response_cost) {base}"),
+            "answered": q(f"SELECT COUNT(*) {base} AND stage IN {_in(answered)}"),
+            "won": q(f"SELECT COUNT(*) {base} AND stage IN {_in((*WORK_STAGES, 'paid'))}"),
+            "lost": q(f"SELECT COUNT(*) {base} AND stage = 'lost'"),
+            "by_source": [(r["source"] or "—", r["n"]) for r in by_source],
+            "rows": rows,
         }
 
 

@@ -113,9 +113,9 @@
         {% if o.ai_days %}<span>⏳ <b>{{ o.ai_days }}</b></span>{% endif %}
       </div>
       {% if o.ai_risks %}<p class="muted small">⚠️ {{ o.ai_risks }}</p>{% endif %}
-      <div class="row"><b>Отклик под этот заказ</b><span class="spacer"></span>
+      <div class="row"><b>Готовый отклик</b> <span class="muted small">— представление + текст под заказ</span><span class="spacer"></span>
         <button type="button" class="btn btn-sm btn-primary" data-copy="ai-reply">Копировать</button></div>
-      <p class="tpl-body" id="ai-reply">{{ o.ai_reply }}</p>
+      <p class="tpl-body" id="ai-reply">{{ ready }}</p>
       <div class="row">
         <form method="post" action="/orders/{{ o.id }}/rewrite"><input type="hidden" name="mode" value="short"><button class="btn btn-sm">✂️ Короче</button></form>
         <form method="post" action="/orders/{{ o.id }}/rewrite"><input type="hidden" name="mode" value="long"><button class="btn btn-sm">📝 Подробнее</button></form>

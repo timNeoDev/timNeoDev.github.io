@@ -13,6 +13,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 import ai
 import db
 import profi
+import replies
 import sources
 import tg_user
 from config import ADMIN_PASSWORD
@@ -170,7 +171,8 @@ async def order_respond(request: web.Request):
     Сам отклик пишется на бирже: радар не входит в аккаунты бирж и откликаться за вас не может."""
     order_id = int(request.match_info["id"])
     try:
-        deal_id = db.deal_from_order(order_id)
+        o = db.get_order(order_id)
+        deal_id = db.deal_from_order(order_id, replies.ready_reply(o) if o else "")
     except ValueError:
         raise web.HTTPNotFound(text="Заказ не найден — возможно, база радара была очищена")
     raise web.HTTPFound(f"/deals/{deal_id}")
@@ -194,7 +196,7 @@ async def order_page(request: web.Request):
                   chance_label=sources.chance_label(score), tpl_rows=sources.rank_templates(db.list_templates(), o),
                   response_price=response_price, has_account=bool(acc), verdict=sources.client_verdict(o),
                   history=db.client_history(o), tips=sources.order_tips(o, response_price, now),
-                  left=sources.time_left(o, now),
+                  left=sources.time_left(o, now), ready=replies.ready_reply(o),
                   ai_key=bool(ai.settings()["key"]), ai_msg=request.query.get("ai_msg", ""))
 
 
@@ -366,6 +368,13 @@ async def template_delete(request: web.Request):
 
 # ---------- Настройки и аккаунты бирж ----------
 
+async def responses_page(request: web.Request):
+    """Отчёт об откликах: сколько отправлено, во что обошлись, кто ответил, тексты откликов."""
+    days = to_int(request.query.get("days")) or 7
+    days = days if days in (1, 7, 30, 90) else 7
+    return render(request, "responses.html", r=db.responses_report(days, limit=200), days=days)
+
+
 async def settings(request: web.Request):
     api_id, api_hash = tg_user.credentials()
     return render(request, "settings.html", plus=db.get_words("plus"), minus=db.get_words("minus"),
@@ -378,7 +387,7 @@ async def settings(request: web.Request):
                   poll_seconds=db.int_setting("poll_seconds"), ai_min_score=db.int_setting("ai_min_score"),
                   quiet_from=db.int_setting("quiet_from"), quiet_to=db.int_setting("quiet_to"),
                   nudge_hours=db.int_setting("nudge_hours"), scam_words=", ".join(db.scam_words()),
-                  ai=ai.settings(), ai_models=ai.MODELS, ai_work_style=ai.WORK_STYLE, ai_msg=request.query.get("ai_msg", ""),
+                  ai=ai.settings(), ai_models=ai.MODELS, ai_work_style=ai.WORK_STYLE, reply_intro=replies.intro(), ai_msg=request.query.get("ai_msg", ""),
                   ai_error=db.get_setting("ai_error"),
                   profi_pending=profi.login_pending(), profi_msg=request.query.get("profi_msg", ""),
                   last_poll=db.get_setting("last_poll"), last_error=db.get_setting("last_error"))
@@ -429,6 +438,7 @@ async def ai_save(request: web.Request):
     if model in ai.MODELS:
         db.set_setting("ai_model", model)
     db.set_setting("ai_about", str(form.get("about", "")).strip()[:2000])
+    db.set_setting("reply_intro", str(form.get("intro", "")).strip()[:600])  # пусто — представление по умолчанию
     db.set_setting("ai_enabled", "1" if form.get("enabled") else "0")
     s, msg = ai.settings(), "Сохранено"
     if s["key"]:
@@ -546,7 +556,7 @@ def create_app() -> web.Application:
         web.post("/orders/{id:\\d+}/respond", order_respond), web.get("/orders/{id:\\d+}", order_page),
         web.post("/orders/{id:\\d+}/ai", order_ai), web.post("/orders/{id:\\d+}/advice", order_advice),
         web.post("/orders/{id:\\d+}/rewrite", order_rewrite), web.post("/orders/{id:\\d+}/answer", order_answer), web.post("/settings/ai", ai_save),
-        web.get("/deals", deals),
+        web.get("/deals", deals), web.get("/responses", responses_page),
         web.get("/deals/new", deal_page), web.post("/deals/new", deal_page),
         web.get("/deals/{id:\\d+}", deal_page), web.post("/deals/{id:\\d+}", deal_page),
         web.post("/deals/{id:\\d+}/stage", deal_stage), web.post("/deals/{id:\\d+}/delete", deal_delete),

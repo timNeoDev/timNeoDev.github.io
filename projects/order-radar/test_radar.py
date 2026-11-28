@@ -224,8 +224,28 @@ db.disconnect_account("Profi.ru")
 assert db.get_account("Profi.ru")["secret"] == "" and db.get_account("Profi.ru")["enabled"] == 0
 
 # --- сделка из отклика: путь до оплаты, деньги, окупаемость ---
-did = db.deal_from_order(oid)
-assert db.deal_from_order(oid) == did                               # повторно не дублируется
+# --- готовый отклик: «как я представляюсь» + текст под заказ, без ссылок на демо-ботов ---
+import replies  # noqa: E402
+assert not any("zayavki" in t["body"] for t in db.list_templates())   # неработающие боты убраны из шаблонов
+_head = "Здравствуйте! Меня зовут Тим. Портфолио: https://timneodev.github.io/"
+_body = ("Здравствуйте, Иван! Сделаю бота на aiogram. Пример бота: https://t.me/zayavki_demo_pro_bot. "
+         "Портфолио: https://timneodev.github.io/. Лендинг: https://timneodev.github.io/projects/coffee-landing/. "
+         "Срок — 3 дня.")
+_ready = replies.compose(_head, _body)
+assert _ready.startswith(_head + "\n\nСделаю бота на aiogram.")            # второе «Здравствуйте» убрано
+assert "t.me/" not in _ready and _ready.count("github.io/ ") + _ready.count("github.io/.") == 0  # без бота и повтора
+assert "projects/coffee-landing/" in _ready and _ready.endswith("Срок — 3 дня.")      # ссылка на работу осталась
+assert replies.intro() == replies.DEFAULT_INTRO and "t.me" not in replies.DEFAULT_INTRO
+db.set_setting("reply_intro", "Добрый день! Я Тим.")
+assert replies.ready_reply(db.get_order(oid)).startswith("Добрый день! Я Тим.\n\n")   # без ИИ — подходящий шаблон
+db.set_setting("reply_intro", "")
+
+did = db.deal_from_order(oid, "Текст отклика")
+assert db.deal_from_order(oid, "Другой текст") == did               # повторно не дублируется
+assert db.get_order(oid)["reply_sent"] == "Текст отклика"           # что отправили — запомнено, не перезаписано
+_r = db.responses_report(7)
+assert (_r["total"], _r["today"], _r["cost"], _r["by_source"]) == (1, 1, 50, [("Kwork", 1)])
+assert _r["rows"][0]["reply_sent"] == "Текст отклика" and _r["answered"] == 0
 d = db.get_deal(did)
 assert (d["stage"], d["price"], d["response_cost"], d["via_response"]) == ("sent", 5000, 50, 1)
 assert db.get_order(oid)["status"] == "applied"
@@ -418,6 +438,10 @@ db.save_ai(oid, {**parsed, "ai_hot": 1})
 db.set_delay(oid, 17)
 text = bot.format_order(db.get_order(oid))
 assert "🤖 ИИ: <b>9/10</b>" in text and "дошёл за <b>17 сек</b>" in text and "<blockquote expandable>" in text
+assert "📨 <b>Готовый отклик</b>" in text and f"<code>{replies.DEFAULT_INTRO}" in text   # отклик прямо в уведомлении
+_rt = bot.responses_text()
+assert f"Отклики за 7 дн.: {db.responses_report(7)['total']}</b>" in _rt and "Бот для записи" in _rt and "/responses" in _rt
+assert ("responses", "Отчёт об откликах") in bot.MENU
 assert "👤 ivan_k — ✅ Проверенный заказчик" in text and "💸 отклик стоит" in text and f"/orders/{oid}" in text
 _styles = {b.callback_data or b.url: b.style for row in bot.order_kb(db.get_order(oid)).inline_keyboard for b in row}
 assert _styles[db.get_order(oid)["link"]] == "primary" and _styles[f"ai:{oid}"] == "primary"   # цветные кнопки
@@ -501,7 +525,7 @@ async def check_web():
         for path in ("/", "/orders", "/orders?view=all&q=бот&budget=1000&hot=1", "/orders?view=applied",
                      "/deals", "/deals?group=work", "/deals?group=closed&stage=paid", "/deals?client=Анна",
                      f"/deals/{did}", "/deals/new", "/analytics", "/clients", "/search?q=Анна", "/search",
-                     "/templates", "/settings", "/static/style.css",
+                     "/templates", "/settings", "/static/style.css", "/responses", "/responses?days=30",
                      *(f"/finance?tab={t}" for t in ("forecast", "payments", "awaiting", "potential", "workload", "closed"))):
             resp = await client.get(path)
             assert resp.status == 200, (path, resp.status, (await resp.text())[:300])

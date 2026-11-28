@@ -12,6 +12,7 @@ from aiogram.types import BotCommand, BufferedInputFile, CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import ai
+import replies
 import db
 import sources
 from config import ADMIN_ID, WEB_PORT
@@ -85,8 +86,13 @@ def format_order(o) -> str:
     if extra:
         lines += [""] + extra
 
+    ready = replies.ready_reply(o) if (sources.field(o, "ai_reply") or not ai.enabled()) else ""
     if o["description"]:
-        lines += ["", f"<blockquote expandable>{escape(shorten(o['description'], 2500))}</blockquote>"]
+        limit = 1300 if ready else 2500  # с готовым откликом — короче, чтобы влезть в 4096 символов
+        lines += ["", f"<blockquote expandable>{escape(shorten(o['description'], limit))}</blockquote>"]
+    if ready:
+        lines += ["", "📨 <b>Готовый отклик</b> — нажмите на текст, чтобы скопировать, и вставьте на бирже:",
+                  f"<code>{escape(ready[:1500])}</code>"]
     if sources.field(o, "ai_score") is not None:
         lines += ["", f"🤖 <b>Разбор ИИ:</b> {escape(o['ai_summary'] or '')}"]
         if o["ai_price"] or o["ai_days"]:
@@ -105,7 +111,7 @@ def order_kb(o):
         kb.button(text="✔ Я откликнулся", callback_data=f"resp:{o['id']}", style=GREEN)
     else:
         kb.button(text=f"{db.ORDER_STATUSES[o['status']]} · вернуть", callback_data=f"st:{o['id']}:new")
-    kb.button(text="✍️ Отклик от ИИ", callback_data=f"ai:{o['id']}", style=BLUE)
+    kb.button(text="📨 Готовый отклик", callback_data=f"ai:{o['id']}", style=BLUE)
     kb.button(text="💡 Совет ИИ", callback_data=f"adv:{o['id']}")
     kb.button(text="💬 Ответ заказчику", callback_data=f"ask:{o['id']}")
     kb.button(text="📝 Шаблоны", callback_data=f"tpl:{o['id']}")
@@ -116,12 +122,36 @@ def order_kb(o):
     return kb.as_markup()
 
 
-def reply_kb(order_id: int):
-    """Под готовым откликом ИИ: переписать короче или подробнее."""
+def reply_kb(order_id: int, link: str = ""):
+    """Под готовым откликом: открыть заказ, отметить отправку, переписать короче или подробнее."""
     kb = InlineKeyboardBuilder()
+    if link:
+        kb.button(text="🔗 Открыть заказ", url=link, style=BLUE)
+        kb.button(text="✔ Отправил", callback_data=f"resp:{order_id}", style=GREEN)
     kb.button(text="✂️ Короче", callback_data=f"rw:{order_id}:short")
     kb.button(text="📝 Подробнее", callback_data=f"rw:{order_id}:long")
+    kb.adjust(2, 2)
     return kb.as_markup()
+
+
+def responses_text(days: int = 7) -> str:
+    """Отчёт об откликах: сколько, во что обошлись, кто ответил, последние отклики."""
+    r = db.responses_report(days, limit=10)
+    if not r["total"]:
+        return (f"📨 <b>Отклики за {days} дн.</b>\n\nПока ни одного. Под каждым заказом есть «📨 Готовый отклик» — "
+                "скопируйте его на бирже и нажмите «✔ Отправил».")
+    lines = [f"📨 <b>Отклики за {days} дн.: {r['total']}</b> (сегодня {r['today']})",
+             f"💬 ответили: {r['answered']} · 🤝 взяли: {r['won']} · ✖ отказ: {r['lost']}",
+             f"💸 потрачено на отклики: {rub(r['cost'])}",
+             "🏷 " + ", ".join(f"{escape(src)} — {n}" for src, n in r["by_source"]), ""]
+    for row in r["rows"]:
+        ai_mark = f" · 🤖 {sources.ten(row['ai_score'])}/10" if row["ai_score"] is not None else ""
+        title = escape(row["title"][:60])
+        title = f"<a href=\"{escape(row['link'])}\">{title}</a>" if row["link"] else title
+        lines.append(f"• {row['created_at'][5:16]} · {escape(row['source'] or '—')} · {title} — "
+                     f"<i>{db.STAGES.get(row['stage'], row['stage'])}</i>{ai_mark}")
+    lines.append(f"\nВсе отклики и тексты — в админке: {ADMIN_URL}/responses")
+    return "\n".join(lines)
 
 
 # ---------- Тихие часы и «заказчик ответил?» ----------
@@ -226,7 +256,8 @@ def digest_text() -> str:
     text = (
         "🌙 <b>Сводка за день</b>\n\n"
         f"Найдено подходящих заказов: {s['matched_today']} (ждут решения: {s['new_waiting']})\n"
-        f"Откликов за неделю: {s['responses_week']} · в диалоге: {s['in_dialog']}\n"
+        f"Откликов сегодня: {db.responses_report(1)['today']} · за неделю: {s['responses_week']} · "
+        f"в диалоге: {s['in_dialog']}\n"
         f"Пора напомнить: {s['follow_ups']}\n"
         f"Ждём оплаты: {rub(s['awaiting'])}\n"
         f"Доход за месяц: {rub(s['income_month'])} из {rub(s['income_goal'])} ({s['goal_pct']}%)"
@@ -248,6 +279,7 @@ MENU = [
     ("week", "Отчёт за неделю"),
     ("keywords", "Ключевые и минус-слова"),
     ("backup", "Копия базы"),
+    ("responses", "Отчёт об откликах"),
     ("cancel", "Отменить ответ заказчику"),
 ]
 
@@ -280,6 +312,7 @@ async def cmd_start(message: Message):
         "/stats — статистика\n"
         "/digest — сводка прямо сейчас\n"
         "/week — отчёт за неделю\n"
+        "/responses — отчёт об откликах\n"
         "/backup — прислать копию базы\n"
         "/cancel — отменить «💬 Ответ заказчику»\n\n"
         f"Админка: {ADMIN_URL}",
@@ -374,6 +407,11 @@ async def cmd_remind(message: Message):
     await message.answer(reminder_text() or "Дедлайнов нет, напоминать никому не нужно 👌")
 
 
+@router.message(Command("responses"))
+async def cmd_responses(message: Message):
+    await message.answer(responses_text(), disable_web_page_preview=True)
+
+
 @router.message(Command("week"))
 async def cmd_week(message: Message):
     await message.answer(weekly_text())
@@ -416,13 +454,23 @@ async def change_status(call: CallbackQuery):
 async def respond(call: CallbackQuery):
     order_id = int(call.data.split(":")[1])
     try:
-        deal_id = db.deal_from_order(order_id)
+        o = db.get_order(order_id)
+        deal_id = db.deal_from_order(order_id, replies.ready_reply(o) if o else "")
     except ValueError:
         await call.answer("Заказ не найден — база радара была очищена", show_alert=True)
         return
-    await call.message.edit_reply_markup(reply_markup=order_kb(db.get_order(order_id)))
+    try:  # «Отправил» под готовым откликом — клавиатуру уведомления не подставляем туда
+        if call.message.reply_markup and any(b.callback_data == f"upd:{order_id}"
+                                             for row in call.message.reply_markup.inline_keyboard for b in row):
+            await call.message.edit_reply_markup(reply_markup=order_kb(db.get_order(order_id)))
+    except TelegramBadRequest:
+        pass
     await call.answer("Отклик засчитан, сделка создана")
-    await call.message.answer(f"🤝 Сделка в админке: {ADMIN_URL}/deals/{deal_id}", disable_web_page_preview=True)
+    r = db.responses_report(7)
+    await call.message.answer(f"✅ <b>Отклик засчитан</b> · {escape(o['source'])}\n"
+                              f"Сегодня откликов: <b>{r['today']}</b> · за неделю: {r['total']} · ответили: {r['answered']}\n"
+                              f"🤝 Сделка: {ADMIN_URL}/deals/{deal_id}\n📨 Все отклики: /responses",
+                              disable_web_page_preview=True)
 
 
 @router.callback_query(F.data.startswith("ai:"))
@@ -449,9 +497,10 @@ async def ai_reply(call: CallbackQuery):
             pass  # сообщение не изменилось или слишком старое — не страшно
     else:
         await call.answer()
-    await call.message.answer(f"✍️ <b>Отклик на «{escape(o['title'][:80])}»</b>\n"
-                              f"<i>нажмите на текст, чтобы скопировать</i>\n\n<code>{escape(o['ai_reply'])}</code>",
-                              reply_markup=reply_kb(o["id"]))
+    await call.message.answer(f"📨 <b>Готовый отклик на «{escape(o['title'][:80])}»</b>\n"
+                              f"<i>нажмите на текст → «Открыть заказ» → вставьте на бирже → «Отправил»</i>\n\n"
+                              f"<code>{escape(replies.ready_reply(o))}</code>",
+                              reply_markup=reply_kb(o["id"], o["link"]), disable_web_page_preview=True)
 
 
 @router.callback_query(F.data.startswith("upd:"))
@@ -485,8 +534,9 @@ async def ai_rewrite(call: CallbackQuery):
         await call.message.answer(f"🤖 Не получилось: {escape(str(e))}")
         return
     label = "короче" if mode == "short" else "подробнее"
-    await call.message.answer(f"✍️ <b>Отклик {label}</b> · <i>нажмите на текст, чтобы скопировать</i>\n\n"
-                              f"<code>{escape(text)}</code>", reply_markup=reply_kb(o["id"]))
+    await call.message.answer(f"📨 <b>Отклик {label}</b> · <i>нажмите на текст, чтобы скопировать</i>\n\n"
+                              f"<code>{escape(replies.compose(replies.intro(), text))}</code>",
+                              reply_markup=reply_kb(o["id"], o["link"]), disable_web_page_preview=True)
 
 
 # ---------- «Ответ заказчику»: вопрос из чата биржи → ответ от ИИ ----------

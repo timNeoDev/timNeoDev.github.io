@@ -190,6 +190,9 @@
     <span class="muted small">Ключ хранится только в базе радара. Создаётся в консоли munito.ai с правом «Inference».</span></label>
   <label>Модель
     <select name="model">{% for id, title in ai_models.items() %}<option value="{{ id }}" {{ 'selected' if ai.model == id }}>{{ title }}</option>{% endfor %}</select></label>
+  <label class="wide">Как представляться — первые строки каждого готового отклика (приветствие, кто вы, портфолио)
+    <textarea name="intro" rows="2" maxlength="600">{{ reply_intro }}</textarea>
+    <span class="muted small">Ссылки на Telegram-ботов радар из откликов убирает сам. Пустое поле — текст по умолчанию.</span></label>
   <label class="wide">О себе — нейросеть пишет отклики от вашего имени по этому тексту
     <textarea name="about" rows="3" maxlength="2000">{{ ai.about }}</textarea></label>
   <details class="wide">

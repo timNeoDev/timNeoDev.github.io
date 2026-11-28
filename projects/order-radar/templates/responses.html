@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Отклики{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Отклики</h1><p>Что вы отправили заказчикам, во что это обошлось и кто ответил. Отклик попадает сюда,
+    когда вы нажимаете «✔ Я откликнулся / Отправил» — в боте или на странице заказа.</p></div>
+  <div class="tabs">
+    {% for d, label in [(1, "Сегодня"), (7, "7 дней"), (30, "30 дней"), (90, "90 дней")] %}
+      <a class="tab {{ 'on' if days == d }}" href="?days={{ d }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span>Откликов</span><b>{{ r.total }}</b><small>сегодня: {{ r.today }}</small></div>
+  <div class="kpi"><span>Ответили</span><b>{{ r.answered }}</b>
+    <small>{% if r.total %}{{ (100 * r.answered / r.total) | round | int }}% откликов{% else %}—{% endif %}</small></div>
+  <div class="kpi accent"><span>Взяли в работу</span><b>{{ r.won }}</b>
+    <small>{% if r.total %}{{ (100 * r.won / r.total) | round | int }}% откликов{% else %}—{% endif %}</small></div>
+  <div class="kpi"><span>Отказ</span><b>{{ r.lost }}</b><small>заказчик выбрал другого</small></div>
+  <div class="kpi"><span>Потрачено</span><b>{{ r.cost | rub }}</b><small>цена откликов из настроек бирж</small></div>
+</div>
+
+{% if r.by_source %}
+<section class="card" style="margin-bottom: 16px">
+  <h2>По биржам</h2>
+  <div class="hbars">
+    {% set top = r.by_source[0][1] %}
+    {% for src, n in r.by_source %}
+      <div class="hbar"><span class="name">{{ src }}</span>
+        <span class="track"><span class="fill" style="width: {{ (100 * n / top) | round | int }}%"></span></span><b>{{ n }}</b></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Все отклики</h2>
+  {% if r.rows %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Когда</th><th>Биржа</th><th>Заказ</th><th class="num">Бюджет</th><th>ИИ</th><th>Статус</th><th>Текст отклика</th></tr></thead>
+    <tbody>
+    {% for row in r.rows %}
+      <tr>
+        <td class="small">{{ row.created_at[5:16].replace("-", ".") }}</td>
+        <td class="small">{{ row.source or "—" }}</td>
+        <td>{% if row.order_id %}<a href="/orders/{{ row.order_id }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</td>
+        <td class="num">{{ row.price | rub if row.price else "—" }}</td>
+        <td>{% if row.ai_score is not none %}<span class="badge ai">{{ ten(row.ai_score) }}/10</span>{% else %}—{% endif %}</td>
+        <td><a class="badge stage-{{ row.stage }}" href="/deals/{{ row.deal_id }}">{{ STAGES[row.stage] }}</a></td>
+        <td>{% if row.reply_sent %}<details><summary class="link-btn">показать</summary>
+          <p class="tpl-body small" style="margin-top: 6px; max-width: 520px">{{ row.reply_sent }}</p></details>
+          {% else %}<span class="muted small">писали сами</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+    <p class="empty">За этот период откликов нет. Откройте <a href="/orders">заказы</a>: у каждого есть готовый отклик —
+      скопируйте его на бирже и нажмите «Я откликнулся».</p>
+  {% endif %}
+</section>
+{% endblock %}
