@@ -137,6 +137,10 @@ def init_db() -> None:
                 amount INTEGER NOT NULL, paid_on TEXT NOT NULL, note TEXT DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS templates (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS agent_history (  -- переписка с личным ИИ-агентом в боте (память разговора)
+                id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL,
+                created_at TEXT DEFAULT (datetime('now', 'localtime'))
+            );
             CREATE TABLE IF NOT EXISTS tg_sources ( -- Telegram: публичные каналы (t.me/s) и чаты (через аккаунт)
                 username TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'channel', enabled INTEGER NOT NULL DEFAULT 1,
                 last_error TEXT DEFAULT '', last_count INTEGER DEFAULT 0, added_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -704,6 +708,26 @@ def week_stats(days_ago: int = 0) -> dict:
                         "AND date('now', 'localtime', ?)", start, end),
             "best_source": f"{best['source']} ({best['n']})" if best else "—",
         }
+
+
+# ---------- Личный ИИ-агент: память разговора ----------
+
+def agent_history(limit: int = 12) -> list[dict]:
+    """Последние сообщения разговора с агентом, от старых к новым."""
+    with closing(_conn()) as conn:
+        rows = conn.execute("SELECT role, content FROM agent_history ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+
+def agent_add(role: str, content: str) -> None:
+    with closing(_conn()) as conn, conn:
+        conn.execute("INSERT INTO agent_history (role, content) VALUES (?, ?)", (role, content[:8000]))
+        conn.execute("DELETE FROM agent_history WHERE id <= (SELECT MAX(id) - 200 FROM agent_history)")  # не копим вечно
+
+
+def agent_clear() -> None:
+    with closing(_conn()) as conn, conn:
+        conn.execute("DELETE FROM agent_history")
 
 
 def responses_report(days: int = 7, limit: int = 50) -> dict:

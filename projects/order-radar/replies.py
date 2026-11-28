@@ -9,7 +9,7 @@ DEFAULT_INTRO = ("Здравствуйте! Меня зовут Тим, я ра�
                  "Примеры работ — в портфолио: https://timneodev.github.io/")
 
 GREETING_RE = re.compile(r"^\s*(здравствуйте|добрый (день|вечер)|привет(ствую)?)[^.!?\n]*[.!?]\s*", re.I)
-BOT_LINK_RE = re.compile(r"[^.!?\n]*https?://t\.me/\w*bot\b[^.!?\n]*[.!?]?[ \t]*", re.I)  # ссылки на демо-ботов
+BOT_LINK_RE = re.compile(r"[^.!?\n]*https?://t\.me/\w*bot\b[^.!?\n]*[.!?]?", re.I)  # предложения со ссылкой на бота
 URL_RE = re.compile(r"https?://[^\s)»,]+")
 
 

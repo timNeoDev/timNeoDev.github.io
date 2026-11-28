@@ -98,9 +98,10 @@ async def chat(session: aiohttp.ClientSession, prompt: str, key: str, model: str
     raise AIError("munito.ai не ответил")  # недостижимо: цикл либо вернул ответ, либо пробросил ошибку
 
 
-async def _chat_once(session, prompt: str, key: str, model: str, max_tokens: int, timeout: float) -> str:
-    payload = {"model": model, "messages": [{"role": "user", "content": prompt}],
-               "temperature": 0.4, "max_tokens": max_tokens}
+async def _chat_once(session, prompt: str | list[dict], key: str, model: str, max_tokens: int, timeout: float) -> str:
+    """prompt — одна строка (вопрос) или готовая переписка [{"role": ..., "content": ...}] для личного агента."""
+    messages = prompt if isinstance(prompt, list) else [{"role": "user", "content": prompt}]
+    payload = {"model": model, "messages": messages, "temperature": 0.4, "max_tokens": max_tokens}
     try:
         async with session.post(API_URL, json=payload, timeout=aiohttp.ClientTimeout(total=timeout),
                                 headers={"Authorization": f"Bearer {key}"}) as resp:

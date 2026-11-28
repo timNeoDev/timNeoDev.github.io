@@ -702,4 +702,35 @@ _handled = {c for grp in _handled for c in re.findall(r'"(\w+)"', grp)} | {"star
 _help = set(re.findall(r'"/(\w+)', inspect.getsource(tgbot.cmd_start)))
 assert {"week", "backup", "cancel"} <= _help
 assert {c for c, _ in tgbot.MENU} <= _handled and _help <= _handled, (_help - _handled)
+
+# --- личный ИИ-агент в боте: видит радар, подставляет упомянутый заказ, помнит разговор ---
+import agent, types  # noqa: E401,E402
+_snap = agent.snapshot()
+assert "Отклики за 7 дней" in _snap and "Сделки (отклики и работа):" in _snap
+assert agent.find_order_ids("что по #123 и заказу №4567? а 12 — нет") == [123, 4567]
+db.agent_clear()
+_msgs = agent.build_messages(f"Брать #{oid}?", [oid])
+assert _msgs[0]["role"] == "system" and "ЗАКАЗ, О КОТОРОМ СПРАШИВАЮТ" in _msgs[0]["content"]
+assert "Бот для записи" in _msgs[0]["content"] and "Тим" in _msgs[0]["content"] and _msgs[-1]["content"] == f"Брать #{oid}?"
+_seen = []
+
+
+async def _fake_chat(session, prompt, key, model, **kw):
+    _seen.append(prompt)
+    return "<think>…</think>**Брать.** Пример: https://t.me/zayavki_demo_pro_bot. Цена 10–15 тыс. ₽."
+
+_real_chat, agent.ai.chat = agent.ai.chat, _fake_chat
+db.set_setting("ai_key", "test-key-123")
+_ans = asyncio.run(agent.ask(None, f"Что думаешь про #{oid}?"))
+assert _ans == "Брать. Цена 10–15 тыс. ₽."                                   # без рассуждений, звёздочек и ссылок на ботов
+asyncio.run(agent.ask(None, "А срок?"))
+assert [m["role"] for m in _seen[-1]][-3:] == ["user", "assistant", "user"]   # агент помнит прошлый вопрос и ответ
+assert "ЗАКАЗ, О КОТОРОМ СПРАШИВАЮТ" in _seen[0][0]["content"]                # #id из вопроса подставлен целиком
+db.agent_clear()
+assert db.agent_history() == []
+agent.ai.chat = _real_chat
+assert tgbot._chunks("а" * 5000 + "\nб") and all(len(c) <= 3900 for c in tgbot._chunks(("x" * 100 + "\n") * 100))
+_kb_msg = types.SimpleNamespace(reply_markup=tgbot.order_kb(db.get_order(oid)), text="")
+assert tgbot._order_ids_from(_kb_msg) == [oid]                               # ответили на уведомление — заказ понятен
+assert any(b.callback_data == f"agt:{oid}" for row in tgbot.order_kb(db.get_order(oid)).inline_keyboard for b in row)
 print("all OK")

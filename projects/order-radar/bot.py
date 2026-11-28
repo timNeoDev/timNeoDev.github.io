@@ -1,5 +1,6 @@
 """Telegram-бот радара: уведомления о заказах, отклики, фильтры, напоминания. Отвечает только владельцу."""
 import logging
+import re
 import time
 from datetime import date, datetime
 from html import escape
@@ -11,6 +12,7 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import BotCommand, BufferedInputFile, CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+import agent
 import ai
 import replies
 import db
@@ -118,7 +120,8 @@ def order_kb(o):
     kb.button(text="🔄 Обновить цифры", callback_data=f"upd:{o['id']}")
     if o["status"] == "new":
         kb.button(text="🙈 Скрыть", callback_data=f"st:{o['id']}:hidden", style=RED)
-    kb.adjust(2, 2, 2, 2)
+    kb.button(text="🧠 Спросить агента: брать или нет?", callback_data=f"agt:{o['id']}")
+    kb.adjust(2, 2, 2, 2, 1)
     return kb.as_markup()
 
 
@@ -272,6 +275,7 @@ def digest_text() -> str:
 
 MENU = [
     ("start", "Справка"),
+    ("new", "Новый разговор с агентом"),
     ("deals", "Сделки в работе"),
     ("remind", "Кому напомнить, дедлайны"),
     ("stats", "Статистика"),
@@ -298,7 +302,12 @@ async def cmd_start(message: Message):
         "📡 <b>LastixParser</b> — ловлю заказы с бирж раньше всех\n\n"
         "Каждые 15–30 секунд проверяю Kwork, FL.ru, freelance.ru, Weblancer и Telegram-каналы (Profi.ru — раз в минуту) и присылаю подходящие заказы.\n"
         "«🔗 Перейти к заказу» — откликаетесь на бирже, потом «✔ Я откликнулся» — отклик засчитан, сделка в админке.\n"
-        "«✍️ Отклик от ИИ» пишет текст отклика под заказ.\n\n"
+        "«📨 Готовый отклик» — текст отклика под заказ, копируется одним нажатием.\n\n"
+        "🧠 <b>Личный агент</b>\n"
+        "Просто напишите сообщение — ответит ваш ИИ-агент. Он видит заказы, сделки и отклики радара: "
+        "«что взять сегодня?», «сколько просить за #123?», «напиши ответ заказчику…», или вставьте текст заказа. "
+        "Ответьте (свайп) на уведомление — агент поймёт, о каком заказе речь.\n"
+        "/new — начать разговор с агентом заново\n\n"
         "<b>Фильтры</b>\n"
         "/keywords — ключевые и минус-слова\n"
         "/add бот, лендинг — добавить ключевые слова\n"
@@ -565,12 +574,67 @@ async def cmd_cancel(message: Message):
     await message.answer("Ок, отменил.")
 
 
+def _order_ids_from(msg: Message | None) -> list[int]:
+    """Номер заказа из сообщения бота, на которое ответили (уведомление, готовый отклик, ответ агента)."""
+    if not msg:
+        return []
+    ids = []
+    if msg.reply_markup:
+        for row in msg.reply_markup.inline_keyboard:
+            for b in row:
+                if b.callback_data and re.fullmatch(r"(upd|ai|resp|agt):\d+", b.callback_data):
+                    ids.append(int(b.callback_data.split(":")[1]))
+    ids += [int(x) for x in re.findall(r"/orders/(\d+)", msg.text or "")]
+    return list(dict.fromkeys(ids))[:2]
+
+
+def _chunks(text: str, size: int = 3900) -> list[str]:
+    """Длинный ответ — несколькими сообщениями (лимит Telegram 4096 символов), режем по абзацам."""
+    parts, cur = [], ""
+    for para in text.split("\n"):
+        if len(cur) + len(para) + 1 > size and cur:
+            parts.append(cur)
+            cur = ""
+        cur = f"{cur}\n{para}" if cur else para[:size]
+    return parts + [cur] if cur else parts
+
+
+async def ask_agent(message: Message, question: str, order_ids: list[int]) -> None:
+    """Вопрос личному агенту: «печатает…», ответ простым текстом (без HTML — модель может прислать любые символы)."""
+    await message.bot.send_chat_action(message.chat.id, "typing")
+    try:
+        async with aiohttp.ClientSession() as session:
+            answer = await agent.ask(session, question, order_ids)
+    except ai.AIError as e:
+        await message.answer(f"🧠 Не получилось: {escape(str(e))}")
+        return
+    for part in _chunks(answer):
+        await message.answer(part, parse_mode=None, disable_web_page_preview=True)
+
+
+@router.callback_query(F.data.startswith("agt:"))
+async def agent_about_order(call: CallbackQuery):
+    order_id = int(call.data.split(":")[1])
+    if not db.get_order(order_id):
+        await call.answer("Заказ не найден — база радара была очищена", show_alert=True)
+        return
+    await call.answer("🧠 Думаю над заказом…")
+    await ask_agent(call.message, f"Что думаешь о заказе #{order_id}? Брать? Сколько просить и что спросить у заказчика?",
+                    [order_id])
+
+
+@router.message(Command("new"))
+async def cmd_new(message: Message):
+    db.agent_clear()
+    await message.answer("🧠 Начали разговор с агентом заново — прошлую переписку он больше не помнит.")
+
+
 @router.message(F.text & ~F.text.startswith("/"))
 async def client_question(message: Message):
-    """Любой текст (не команда) — вопрос заказчика, если до этого нажали «💬 Ответ заказчику»."""
+    """Текст (не команда): после «💬 Ответ заказчику» — вопрос заказчика, иначе — вопрос личному агенту."""
     if not _asking or _asking["until"] < time.monotonic():
         _asking.clear()
-        await message.answer("Чтобы ИИ ответил заказчику, нажмите «💬 Ответ заказчику» под нужным заказом.")
+        await ask_agent(message, message.text, _order_ids_from(message.reply_to_message))
         return
     o = db.get_order(int(_asking["order"]))
     _asking.clear()
