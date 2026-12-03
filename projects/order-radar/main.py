@@ -10,6 +10,7 @@ import aiohttp
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramNetworkError
 from aiohttp import web
 
 import ai
@@ -294,6 +295,20 @@ async def poll_forever(bot: Bot | None) -> None:
             await asyncio.sleep(max(db.int_setting("poll_seconds"), MIN_POLL_SECONDS))
 
 
+async def run_bot(bot: Bot, dp: Dispatcher, retry: int = 15) -> None:
+    """Подключает бота. Нет связи с Telegram (ещё не поднялся VPN) — ждём и пробуем снова, а не падаем."""
+    while True:
+        try:
+            await bot.me()
+            await bot.delete_webhook(drop_pending_updates=True)
+            await tg.set_menu(bot)
+            break
+        except TelegramNetworkError as e:
+            logging.warning("Нет связи с Telegram, повтор через %s с: %s", retry, e)
+            await asyncio.sleep(retry)
+    await dp.start_polling(bot)
+
+
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if not ADMIN_PASSWORD:
@@ -309,9 +324,7 @@ async def main():
         bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         dp = Dispatcher()
         dp.include_router(tg.router)
-        await bot.delete_webhook(drop_pending_updates=True)
-        await tg.set_menu(bot)
-        await asyncio.gather(poll_forever(bot), dp.start_polling(bot))
+        await asyncio.gather(poll_forever(bot), run_bot(bot, dp))
     else:
         logging.warning("BOT_TOKEN или ADMIN_ID не заданы — работаю без Telegram, только веб-админка")
         await poll_forever(None)

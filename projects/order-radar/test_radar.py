@@ -751,4 +751,30 @@ assert not sources.tg_junk("Нужен лендинг с ИИ-чатом", ["и�
 _now = datetime(2026, 12, 3, 20, 0)
 assert main.downtime_text("", _now) == "" and main.downtime_text("2026-12-03T19:00:00", _now) == ""
 assert "5 дн. 0 ч" in main.downtime_text("2026-11-28T20:00:00", _now)
+# нет связи с Telegram при запуске — бот пробует снова, а не роняет радар
+_calls = []
+
+
+class _FlakyBot:
+    async def me(self):
+        _calls.append("me")
+        if len(_calls) < 3:
+            raise main.TelegramNetworkError(method=None, message="нет сети")
+
+    async def delete_webhook(self, **kw):
+        _calls.append("hook")
+
+
+class _Dp:
+    async def start_polling(self, bot):
+        _calls.append("polling")
+
+
+async def _menu(bot):
+    pass
+
+_real_menu, main.tg.set_menu = main.tg.set_menu, _menu
+asyncio.run(main.run_bot(_FlakyBot(), _Dp(), retry=0))
+assert _calls == ["me", "me", "me", "hook", "polling"], _calls
+main.tg.set_menu = _real_menu
 print("all OK")
