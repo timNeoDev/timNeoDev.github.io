@@ -2,20 +2,21 @@
 {% block title %}Заказы{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Заказы с бирж</h1><p>Kwork, FL.ru, freelance.ru, Weblancer, Profi.ru и Telegram · проверка каждые 15–30 секунд · ⭐ топ (ИИ 9–10) и 🔥 горячие — наверху{% if ai_on %} · 🤖 ИИ разбирает каждый новый заказ{% endif %}{% if avg_delay is not none %} · ⚡ в среднем заказ доходит за {{ avg_delay }} сек{% endif %}</p></div>
+  <div><h1>Заказы с бирж</h1><p>Топ и горячие — наверху · полоска и метка слева показывают биржу, цифра справа — насколько заказ вам подходит (ИИ, из 10){% if avg_delay is not none %} · в среднем заказ доходит за {{ avg_delay }} сек{% endif %}</p></div>
 </div>
 
 <nav class="tabs" aria-label="Статус">
   {% for key, label in [("new", "Новые"), ("applied", "Откликнулся"), ("hidden", "Скрытые"), ("all", "Все заказы")] %}
-    <a class="tab {{ 'on' if view == key }}" href="?view={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if budget %}&budget={{ budget }}{% endif %}{% if hot_only %}&hot=1{% endif %}">{{ label }}</a>
+    <a class="tab {{ 'on' if view == key }}" href="?view={{ key }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if budget %}&budget={{ budget }}{% endif %}{% if hot_only %}&hot=1{% endif %}{% if src %}&src={{ src | urlencode }}{% endif %}">{{ label }}</a>
   {% endfor %}
 </nav>
 
 <form class="filters" method="get">
   <input type="hidden" name="view" value="{{ view }}">
+  {% if src %}<input type="hidden" name="src" value="{{ src }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Поиск по тексту" aria-label="Поиск по тексту">
   <input type="number" name="budget" value="{{ budget or '' }}" min="0" step="500" placeholder="Бюджет от, ₽" aria-label="Бюджет от">
-  <label class="check"><input type="checkbox" name="hot" value="1" {{ 'checked' if hot_only }}> Только ⭐ топ и 🔥 горячие</label>
+  <label class="check"><input type="checkbox" name="hot" value="1" {{ 'checked' if hot_only }}> Только топ и горячие</label>
   <select name="sort" aria-label="Сортировка" style="width: auto">
     <option value="chance" {{ 'selected' if sort == 'chance' }}>Сначала топ, горячие и с высоким шансом</option>
     <option value="fresh" {{ 'selected' if sort == 'fresh' }}>Сначала новые</option>
@@ -24,41 +25,60 @@
   {% if q or budget or hot_only %}<a class="btn btn-ghost" href="?view={{ view }}">Сбросить</a>{% endif %}
 </form>
 
-<div class="stack">
+{% set slugs = {"Kwork": "kwork", "FL.ru": "fl", "freelance.ru": "fr", "Weblancer": "wl", "Profi.ru": "profi", "Telegram": "tg"} %}
+{% if src_counts | length > 1 or src %}
+<nav class="src-chips" aria-label="Биржа">
+  <a class="src-chip {{ 'on' if not src }}" href="?view={{ view }}&sort={{ sort }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if budget %}&budget={{ budget }}{% endif %}{% if hot_only %}&hot=1{% endif %}">Все биржи</a>
+  {% for name, n in src_counts %}
+    <a class="src-chip src-{{ slugs.get(name, 'tg') }} {{ 'on' if src == name }}" href="?view={{ view }}&sort={{ sort }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if budget %}&budget={{ budget }}{% endif %}{% if hot_only %}&hot=1{% endif %}&src={{ name | urlencode }}"><i></i>{{ name }} <b>{{ n }}</b></a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+<div class="order-list">
 {% for o, mark, ch in items %}
-  <article class="card order">
-    <div class="row">
-      <span class="badge chance-{{ chance_label(ch) }}" title="Шанс {{ ten(ch) }} из 10: свежесть, число откликов, бюджет">шанс: {{ chance_label(ch) }}</span>
-      {% if mark %}<span class="badge {{ 'top' if mark.startswith('⭐') else 'hot' }}">{{ mark }}</span>{% endif %}
-      {% if o.ai_score is not none %}<span class="badge ai" title="Оценка нейросети: насколько заказ вам подходит">🤖 {{ ten(o.ai_score) }}/10</span>{% endif %}
-      {% set flags = scam_flags(o) %}{% if flags %}<span class="badge warn" title="Слова-маркеры подвоха: {{ flags | join(', ') }}">⚠️ {{ flags[0] }}{% if flags | length > 1 %} +{{ flags | length - 1 }}{% endif %}</span>{% endif %}
-      {% if view == "all" and not o.matched %}<span class="badge">не подходит под фильтры</span>{% endif %}
-      {% if view == "all" and o.matched %}<span class="badge">{{ ORDER_STATUSES[o.status] }}</span>{% endif %}
+  {% set name = src_name(o.source) %}
+  {% set top = mark.startswith('⭐') %}
+  {% set score = ten(o.ai_score) if o.ai_score is not none else none %}
+  <article class="card order-row src-{{ slugs.get(name, 'tg') }} {{ 'is-top' if top else ('is-hot' if mark) }} {{ 'is-weak' if score is not none and score <= 4 }}">
+    <div class="order-main">
+      <div class="order-top">
+        <span class="src-tag">{{ o.source }}</span>
+        <span class="order-when">{{ o.published_at | ago }}</span>
+        {% if mark %}<span class="badge {{ 'top' if top else 'hot' }}">{{ 'топ' if top else 'горячий' }}</span>{% endif %}
+        {% set flags = scam_flags(o) %}{% if flags %}<span class="badge warn" title="Слова-маркеры подвоха: {{ flags | join(', ') }}">подвох: {{ flags[0] }}{% if flags | length > 1 %} +{{ flags | length - 1 }}{% endif %}</span>{% endif %}
+        {% if view == "all" and not o.matched %}<span class="badge">не подходит под фильтры</span>{% endif %}
+        {% if view == "all" and o.matched %}<span class="badge">{{ ORDER_STATUSES[o.status] }}</span>{% endif %}
+      </div>
       <a class="order-title" href="/orders/{{ o.id }}">{{ o.title }}</a>
+      {% if o.ai_summary %}<p class="order-ai"><b>ИИ</b> {{ o.ai_summary }}</p>{% endif %}
+      <p class="order-desc">{{ o.description }}</p>
+      {% if (o.description or "") | length > 220 %}<button type="button" class="link-btn" data-expand>Показать полностью ▾</button>{% endif %}
+      <div class="order-meta">
+        {% set cv = counts(o) %}
+        {% if cv[1] != '?' %}<span>откликов <b>{{ cv[1] }}</b></span>{% endif %}
+        {% if cv[0] != '?' %}<span>просмотров <b>{{ cv[0] }}</b></span>{% endif %}
+        <span title="Шанс {{ ten(ch) }} из 10: свежесть, число откликов, бюджет">шанс <b class="chance-text chance-text-{{ chance_label(ch) }}">{{ chance_label(ch) }}</b></span>
+        {% if o.category and name != "Telegram" %}<span class="order-cat">{{ o.category }}</span>{% endif %}
+        <span class="order-words">{{ o.matched.replace(",", " · ") }}</span>
+      </div>
     </div>
-    <div class="order-meta">
-      <span class="price">{{ o.budget | rub }}{% if o.budget_max > o.budget %} – {{ o.budget_max | rub }}{% endif %}</span>
-      {% set cv = counts(o) %}<span title="{{ 'Биржа не сообщает' if cv[0] == '?' else 'Просмотры заказа' }}">👁 <b>{{ cv[0] }}</b> просмотров</span>
-      <span title="{{ 'Биржа не сообщает' if cv[1] == '?' else 'Откликов на заказ' }}">💬 <b>{{ cv[1] }}</b> откликов</span>
-      <span>{{ o.source }} · {{ o.category or "без категории" }}</span>
-      <span>{{ o.published_at | ago }}</span>
-      {% if o.delay_sec is not none %}<span title="Сколько прошло от публикации до уведомления в Telegram">⚡ дошёл за {{ o.delay_sec }} сек</span>{% endif %}
-    </div>
-    {% if o.ai_summary %}<p class="ai-line">🤖 {{ o.ai_summary }}{% if o.ai_price %} · 💵 {{ o.ai_price }}{% endif %}{% if o.ai_days %} · ⏳ {{ o.ai_days }}{% endif %}</p>{% endif %}
-    <p class="order-desc">{{ o.description }}</p>
-    {% if (o.description or "") | length > 280 %}<button type="button" class="link-btn" data-expand>Показать полностью ▾</button>{% endif %}
-    <div class="row">
-      {% for w in o.matched.split(",") if w %}<span class="badge kw">{{ w }}</span>{% endfor %}
-      <span class="spacer"></span>
+    <div class="order-side">
+      <div class="order-figures">
+        <div class="order-price {{ 'none' if not o.budget }}">{% if o.budget %}{{ o.budget | rub }}{% if o.budget_max > o.budget %}<small>до {{ o.budget_max | rub }}</small>{% endif %}{% else %}цена не указана{% endif %}</div>
+        {% if score is not none %}<div class="score {{ 'good' if score >= 8 else ('mid' if score >= 5 else 'low') }}" title="Оценка нейросети: насколько заказ вам подходит">{{ score }}<small>/10</small></div>{% endif %}
+      </div>
+      <div class="order-actions">
       {% if o.status == "new" %}
-        <form method="post" action="/orders/status"><input type="hidden" name="id" value="{{ o.id }}"><input type="hidden" name="status" value="hidden"><button class="btn btn-sm">🙈 Скрыть</button></form>
-        <a class="btn btn-sm btn-primary" href="{{ o.link }}" target="_blank" rel="noopener">🔗 Откликнуться на бирже</a>
-        <form method="post" action="/orders/{{ o.id }}/respond" data-confirm="Отклик на бирже уже отправлен? Будет создана сделка и засчитан отклик."><button class="btn btn-sm">✔ Я откликнулся</button></form>
+        <a class="btn btn-sm btn-primary" href="{{ o.link }}" target="_blank" rel="noopener">Откликнуться на бирже</a>
+        <form method="post" action="/orders/{{ o.id }}/respond" data-confirm="Отклик на бирже уже отправлен? Будет создана сделка и засчитан отклик."><button class="btn btn-sm">Я откликнулся</button></form>
+        <form method="post" action="/orders/status"><input type="hidden" name="id" value="{{ o.id }}"><input type="hidden" name="status" value="hidden"><button class="btn btn-sm btn-ghost">Скрыть</button></form>
       {% elif o.status == "applied" %}
-        <form method="post" action="/orders/{{ o.id }}/respond"><button class="btn btn-sm">🤝 Открыть сделку</button></form>
+        <form method="post" action="/orders/{{ o.id }}/respond"><button class="btn btn-sm">Открыть сделку</button></form>
       {% else %}
-        <form method="post" action="/orders/status"><input type="hidden" name="id" value="{{ o.id }}"><input type="hidden" name="status" value="new"><button class="btn btn-sm">↩ В новые</button></form>
+        <form method="post" action="/orders/status"><input type="hidden" name="id" value="{{ o.id }}"><input type="hidden" name="status" value="new"><button class="btn btn-sm">В новые</button></form>
       {% endif %}
+      </div>
     </div>
   </article>
 {% else %}

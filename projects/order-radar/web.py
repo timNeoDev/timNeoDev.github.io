@@ -144,6 +144,11 @@ async def search(request: web.Request):
 
 # ---------- Заказы с бирж ----------
 
+def source_name(source: str) -> str:
+    """Биржа для фильтра и цвета в списке: все Telegram-каналы — одной группой."""
+    return "Telegram" if source.startswith("TG ") else source
+
+
 async def orders(request: web.Request):
     view = request.query.get("view", "new")
     if view not in (*db.ORDER_STATUSES, "all"):
@@ -157,9 +162,18 @@ async def orders(request: web.Request):
              for o in db.list_orders(view, q=q, min_budget=budget)]
     if hot_only:
         items = [i for i in items if i[1]]
+    src_counts = {}
+    for i in items:
+        src_counts[source_name(i[0]["source"])] = src_counts.get(source_name(i[0]["source"]), 0) + 1
+    src = request.query.get("src", "")
+    if src in src_counts:
+        items = [i for i in items if source_name(i[0]["source"]) == src]
+    else:
+        src = ""
     if sort == "chance":  # ТОП, потом горячие, дальше по шансу (с учётом оценки ИИ); внутри — по новизне
         items.sort(key=lambda i: (sources.order_rank(i[0], now), -i[2]))
-    return render(request, "orders.html", items=items, view=view, q=q, budget=budget, hot_only=hot_only, sort=sort,
+    return render(request, "orders.html", src=src, src_counts=sorted(src_counts.items(), key=lambda x: -x[1]),
+                  src_name=source_name, items=items, view=view, q=q, budget=budget, hot_only=hot_only, sort=sort,
                   chance_label=sources.chance_label, avg_delay=db.avg_delay(), ai_on=ai.enabled())
 
 

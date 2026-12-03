@@ -543,7 +543,10 @@ async def check_web():
         assert "Цена отклика" in page and "Дошёл до вас за" in page and "Заказчик" in page   # подробная карточка
         assert "Проверенный заказчик" in page and "в 80% заказов" in page                  # данные о заказчике Kwork
         assert "🤖 Разбор нейросетью" in page and "Здравствуйте!" in page                  # разбор ИИ на странице
-        assert "🤖 9/10" in await (await client.get("/orders?view=all")).text()
+        _all = await (await client.get("/orders?view=all")).text()
+        assert 'class="score good"' in _all and 'class="src-tag"' in _all                   # оценка и биржа видны сразу
+        _kw = await (await client.get("/orders?view=all&src=Kwork")).text()
+        assert 'src-tag">Kwork' in _kw and 'src-tag">FL.ru' not in _kw                      # фильтр по бирже
         db.set_setting("ai_key", "test-key-123")
         assert "💡 Получить совет" in await (await client.get(f"/orders/{oid}")).text()   # блок совета ИИ
         db.save_ai(oid, {"ai_advice": "🎯 Брать: да"})
@@ -626,7 +629,7 @@ async def check_web():
         assert resp.status == 400
         assert (await client.get("/orders?sort=fresh")).status == 200
         page = await (await client.get("/orders")).text()
-        assert "шанс:" in page
+        assert "шанс <b" in page
         resp = await client.post("/tg/account", data={"action": "send_code", "api_id": "abc", "api_hash": "x",
                                                       "phone": "+7999"}, allow_redirects=False)
         assert "tg_msg=" in resp.headers["Location"]                                  # ошибка показана, не 500
