@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
 from config import (FL_FEEDS, HIRING_WORDS, HOT_MAX_AGE_MIN, HOT_MAX_OFFERS, KWORK_PAGES, KWORK_URL,
-                    TG_KEYWORD_ZONE, TG_MAX_AGE_DAYS, USD_RUB)
+                    TG_KEYWORD_ZONE, TG_MAX_AGE_DAYS, USD_RUB,
+                    TG_AD_WORDS, TG_OTHER_ROLES, TG_STRONG_WORDS, TG_WEAK_WORDS)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
@@ -55,6 +56,14 @@ def is_vacancy(text: str) -> bool:
     return len(match(text, HIRING_WORDS)) >= 2
 
 
+def tg_junk(text: str, matched: list[str]) -> bool:
+    """Пост Telegram, который только похож на заказ: реклама, вакансия не по профилю или совпало одно «ИИ»."""
+    if all(w in TG_WEAK_WORDS for w in matched) or match(text, TG_AD_WORDS):
+        return True
+    head = text[:150]  # там названо, кого ищут; «бот для менеджеров» при этом остаётся — есть слово по профилю
+    return bool(match(head, TG_OTHER_ROLES)) and not match(head, TG_STRONG_WORDS)
+
+
 def apply_filters(o: dict, plus: list[str], minus: list[str], min_budget: int, is_chat: bool,
                   intent_words: list[str]) -> list[str]:
     """filter_order + правила для Telegram, где кроме заказов много вакансий, рекламы и болтовни."""
@@ -62,7 +71,7 @@ def apply_filters(o: dict, plus: list[str], minus: list[str], min_budget: int, i
     if not matched or not o["source"].startswith("TG "):
         return matched
     text = f"{o['title']}\n{o['description']}"
-    if is_vacancy(text):
+    if is_vacancy(text) or tg_junk(text, matched):
         return []
     if o["published_at"] and (msk_now() - datetime.fromisoformat(o["published_at"])).days >= TG_MAX_AGE_DAYS:
         return []  # старый пост — заказ уже, скорее всего, взяли

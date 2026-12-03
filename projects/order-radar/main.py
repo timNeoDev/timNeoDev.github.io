@@ -143,6 +143,7 @@ async def poll_once(session: aiohttp.ClientSession, bot: Bot | None, tg_client=N
                 if bot and notify_new:
                     await deliver(session, bot, order_id)
     db.set_setting("last_poll", datetime.now().strftime("%d.%m %H:%M:%S"))
+    db.set_setting("last_poll_iso", datetime.now().isoformat(timespec="seconds"))
     db.set_setting("last_error", "; ".join(errors))
     if bot:
         await send_health(bot)
@@ -251,10 +252,31 @@ async def daily_messages(bot: Bot) -> None:
                                disable_web_page_preview=True)
 
 
+DOWNTIME_HOURS = 3
+
+
+def downtime_text(last_iso: str, now: datetime) -> str:
+    """Сообщение «радар был выключен», если с прошлого опроса прошло много времени ('' — перерыва не было)."""
+    if not last_iso:
+        return ""
+    last = datetime.fromisoformat(last_iso)
+    hours = int((now - last).total_seconds() // 3600)
+    if hours < DOWNTIME_HOURS:
+        return ""
+    gap = f"{hours // 24} дн. {hours % 24} ч" if hours >= 24 else f"{hours} ч"
+    return (f"⚠️ <b>Радар был выключен {gap}</b> — с {last:%d.%m %H:%M}. Заказы за это время могли пройти мимо.\n"
+            "Сейчас снова работаю, новые заказы придут как обычно.")
+
+
 async def poll_forever(bot: Bot | None) -> None:
     await tg_user.start()
     logging.info("Telegram: %s", "аккаунт подключён" if tg_user.CLIENT else "аккаунт не подключён (каналы через t.me/s)")
     last_full = 0.0
+    if bot and (text := downtime_text(db.get_setting("last_poll_iso"), datetime.now())):
+        try:
+            await bot.send_message(ADMIN_ID, text)
+        except Exception:
+            logging.exception("Не удалось сообщить о перерыве в работе")
     async with aiohttp.ClientSession() as session:
         while True:
             full = time.monotonic() - last_full >= FULL_SCAN_SECONDS

@@ -405,8 +405,8 @@ assert db.int_setting("poll_seconds") == 30
 assert "digitaltender" in [s["username"] for s in db.list_tg_sources()]
 
 # --- смена фильтров перепроверяет «Новые» заказы ---
-rid = db.upsert_order({**p0, "link": "https://t.me/x/500", "title": "Монтажёр, пишите в telegram",
-                       "description": "Монтажёр, пишите в telegram",  # свежая дата: посты TG старше 3 дней отсекаются
+rid = db.upsert_order({**p0, "link": "https://t.me/x/500", "title": "Нужен человек, пишите в telegram",
+                       "description": "Нужен человек, пишите в telegram",  # свежая дата: посты TG старше 3 дней отсекаются
                        "published_at": sources.msk_now().replace(microsecond=0).isoformat()}, ["telegram"])
 db.add_word("plus", "telegram"); db.rematch_new_orders()
 assert db.get_order(rid)["matched"] == "telegram"
@@ -740,4 +740,15 @@ assert tgbot._chunks("а" * 5000 + "\nб") and all(len(c) <= 3900 for c in tgbot
 _kb_msg = types.SimpleNamespace(reply_markup=tgbot.order_kb(db.get_order(oid)), text="")
 assert tgbot._order_ids_from(_kb_msg) == [oid]                               # ответили на уведомление — заказ понятен
 assert any(b.callback_data == f"agt:{oid}" for row in tgbot.order_kb(db.get_order(oid)).inline_keyboard for b in row)
+# реклама, чужие вакансии и одно «ИИ» из Telegram — не заказы
+assert sources.tg_junk("SMM-специалист. Создавать карусели с помощью ИИ", ["ии"])
+assert sources.tg_junk("Ищем менеджера поддержки. Помогать с заказами на сайте", ["сайт"]) is False
+assert sources.tg_junk("Ищем менеджера поддержки. Помогать клиентам с заказами", ["автоматиз"])
+assert sources.tg_junk("Мои ученики зарабатывают на чат-ботах", ["бот"])
+assert not sources.tg_junk("Нужен бот для менеджеров, бюджет 10000", ["бот"])
+assert not sources.tg_junk("Нужен лендинг с ИИ-чатом", ["ии", "лендинг"])
+# бот сообщает о долгом перерыве в работе
+_now = datetime(2026, 12, 3, 20, 0)
+assert main.downtime_text("", _now) == "" and main.downtime_text("2026-12-03T19:00:00", _now) == ""
+assert "5 дн. 0 ч" in main.downtime_text("2026-11-28T20:00:00", _now)
 print("all OK")
