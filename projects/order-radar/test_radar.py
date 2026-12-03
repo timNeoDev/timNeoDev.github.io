@@ -53,6 +53,8 @@ assert sources.order_mark({**_fresh, "category": "Топ-заказ", "ai_score"
 assert sources.order_mark({**_fresh, "ai_score": 92}, _now) == "🔥 горячий"
 assert sources.order_mark({**_fresh, "ai_score": 80, "ai_hot": 1}, _now) == "" and sources.order_mark(_fresh, _now) == ""
 # значок «Топ-заказ» у уже сохранённого заказа Profi подхватывается при следующем опросе
+db.DB_PATH = os.path.join(tempfile.mkdtemp(), "top.db")             # только временная база, не рабочая radar.db
+db.init_db()
 _po = {**o, "source": "Profi.ru", "link": "https://profi.ru/backoffice/n.php?o=777", "category": "Дистанционно"}
 _pid = db.upsert_order(_po, ["бот"])
 db.upsert_order({**_po, "category": "Дистанционно · Топ-заказ"}, ["бот"])
@@ -425,7 +427,7 @@ assert "telegram" not in db.get_words("plus")                               # и
 # --- бот: тексты сообщений собираются без ошибок ---
 import bot  # noqa: E402
 kb_buttons = [b for row in bot.order_kb(db.get_order(oid)).inline_keyboard for b in row]
-assert kb_buttons[0].text == "🔗 Перейти к заказу" and kb_buttons[0].url == db.get_order(oid)["link"]
+assert kb_buttons[1].text == "🔗 Перейти к заказу" and kb_buttons[1].url == db.get_order(oid)["link"]
 assert "Бот для записи" in bot.format_order(db.get_order(oid)) and "шанс:" in bot.format_order(db.get_order(oid))
 
 # --- нейросеть: разбор ответа, учёт оценки в шансе, вывод в боте ---
@@ -797,4 +799,15 @@ _real_menu, main.tg.set_menu = main.tg.set_menu, _menu
 asyncio.run(main.run_bot(_FlakyBot(), _Dp(), retry=0))
 assert _calls == ["me", "me", "me", "hook", "polling"], _calls
 main.tg.set_menu = _real_menu
+# заказ из бота открывается в Firefox на компьютере
+import browser  # noqa: E402
+_run = []
+_real = browser.subprocess.Popen, browser.firefox_path
+browser.subprocess.Popen, browser.firefox_path = _run.append, lambda: "firefox.exe"
+assert browser.open_in_firefox("https://kwork.ru/projects/1") and not browser.open_in_firefox("file:///c:/x")
+assert _run == [["firefox.exe", "https://kwork.ru/projects/1"]]
+browser.firefox_path = lambda: ""
+assert not browser.open_in_firefox("https://kwork.ru/projects/1")
+browser.subprocess.Popen, browser.firefox_path = _real
+assert tgbot.order_kb(db.get_order(oid)).inline_keyboard[0][0].callback_data == f"ff:{oid}"
 print("all OK")

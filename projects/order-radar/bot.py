@@ -13,6 +13,7 @@ from aiogram.types import BotCommand, BufferedInputFile, CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import agent
+import browser
 import ai
 import replies
 import db
@@ -108,6 +109,7 @@ def format_order(o) -> str:
 
 def order_kb(o):
     kb = InlineKeyboardBuilder()
+    kb.button(text="🦊 Открыть в Firefox на компьютере", callback_data=f"ff:{o['id']}", style=BLUE)
     kb.button(text="🔗 Перейти к заказу", url=o["link"], style=BLUE)
     if o["status"] == "new":
         kb.button(text="✔ Я откликнулся", callback_data=f"resp:{o['id']}", style=GREEN)
@@ -121,8 +123,20 @@ def order_kb(o):
     if o["status"] == "new":
         kb.button(text="🙈 Скрыть", callback_data=f"st:{o['id']}:hidden", style=RED)
     kb.button(text="🧠 Спросить агента: брать или нет?", callback_data=f"agt:{o['id']}")
-    kb.adjust(2, 2, 2, 2, 1)
+    kb.adjust(1, 2, 2, 2, 2, 1)
     return kb.as_markup()
+
+
+@router.callback_query(F.data.startswith("ff:"))
+async def open_firefox(call: CallbackQuery):
+    """Telegram открывает ссылки только в основном браузере, поэтому Firefox запускает сам радар."""
+    o = db.get_order(int(call.data.split(":")[1]))
+    if not o:
+        await call.answer("Заказ не найден", show_alert=True)
+    elif browser.open_in_firefox(o["link"]):
+        await call.answer("🦊 Открываю в Firefox на компьютере")
+    else:
+        await call.answer("Firefox не найден на компьютере — нажмите «Перейти к заказу»", show_alert=True)
 
 
 def reply_kb(order_id: int, link: str = ""):
@@ -131,9 +145,10 @@ def reply_kb(order_id: int, link: str = ""):
     if link:
         kb.button(text="🔗 Открыть заказ", url=link, style=BLUE)
         kb.button(text="✔ Отправил", callback_data=f"resp:{order_id}", style=GREEN)
+        kb.button(text="🦊 Открыть в Firefox на компьютере", callback_data=f"ff:{order_id}")
     kb.button(text="✂️ Короче", callback_data=f"rw:{order_id}:short")
     kb.button(text="📝 Подробнее", callback_data=f"rw:{order_id}:long")
-    kb.adjust(2, 2)
+    kb.adjust(*((2, 1, 2) if link else (2,)))
     return kb.as_markup()
 
 
