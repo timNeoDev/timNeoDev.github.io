@@ -218,3 +218,18 @@ label.inline, .filters label.check, label.check { font-family: var(--sans); font
   .order-side { border-left: 0; border-top: 1px solid var(--line); padding: 14px 0 0; }
 }
 .order-main .link-btn { justify-self: start; }
+
+/* Страница заказа: каждый блок — своя карточка с цветной шапкой */
+.order-src .src-tag { margin-right: 8px; }
+.order-columns { gap: 24px; }
+.order-columns > .stack { gap: 24px; min-width: 0; }
+.card.sec { --sec: #9aa0ab; background: #141417; border: 1px solid color-mix(in srgb, var(--sec) 40%, transparent); padding: 0 20px 20px; align-content: start; }
+.card.sec > h2 { margin: 0 -20px 4px; padding: 13px 20px; font-size: 15px; font-weight: 800; background: color-mix(in srgb, var(--sec) 20%, #141417); border-bottom: 2px solid var(--sec); border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; }
+.card.sec-desc { --sec: #e7e9ee; } .card.sec-tips { --sec: #facc39; } .card.sec-client { --sec: #5ed9c3; } .card.sec-terms { --sec: #8d93a0; }
+.card.sec-ai { --sec: #00aeea; } .card.sec-advice { --sec: #ff9f45; } .card.sec-answer { --sec: #af50ff; } .card.sec-tpl { --sec: #7d6ff0; }
+.sec-desc .tpl-body { font-size: 15.5px; line-height: 1.65; color: var(--text); }
+.reply-box { border: 1px solid rgba(175, 80, 255, .55); background: rgba(175, 80, 255, .09); border-radius: 12px; padding: 14px; }
+.sec-tpl summary { cursor: pointer; font-weight: 700; font-size: 13.5px; }
+.sec-tpl details > * + * { margin-top: 12px; }
+
+.card.sec > h2 { color: #fff; }

@@ -4,7 +4,8 @@
 <div class="page-head">
   <div>
     <p><a href="/orders" class="muted small">← Все заказы</a></p>
-    <p class="order-src">{{ o.source }}{% if o.category %} · {{ o.category }}{% endif %}</p>
+    {% set slug = 'tg' if o.source.startswith('TG ') else {"Kwork": "kwork", "FL.ru": "fl", "freelance.ru": "fr", "Weblancer": "wl", "Profi.ru": "profi"}.get(o.source, 'tg') %}
+    <p class="order-src src-{{ slug }}"><span class="src-tag">{{ o.source }}</span>{% if o.category %} {{ o.category }}{% endif %}</p>
     <h1>{{ o.title }}</h1>
     <div class="row" style="margin-top: 10px">
       {% if mark %}<span class="badge {{ 'top' if mark.startswith('⭐') else 'hot' }}">{{ mark }}</span>{% endif %}
@@ -40,10 +41,10 @@
     <small>{% if o.published_at %}опубликован {{ o.published_at | ago }}{% else %}время публикации неизвестно{% endif %}</small></div>
 </div>
 
-<div class="grid grid-2" style="align-items: start">
+<div class="grid grid-2 order-columns" style="align-items: start">
   <div class="stack">
-  <section class="card stack">
-    <h2>Описание заказа</h2>
+  <section class="card stack sec sec-desc">
+    <h2>📄 Описание заказа</h2>
     <div class="tpl-body">{{ o.description or "Описания нет — откройте заказ на бирже." }}</div>
     <div class="row">
       {% if o.status == "new" %}
@@ -60,14 +61,14 @@
   </section>
 
   {% if tips %}
-  <section class="card stack">
-    <h2>Перед откликом</h2>
+  <section class="card stack sec sec-tips">
+    <h2>✅ Перед откликом</h2>
     <ul class="tips">{% for t in tips %}<li>{{ t }}</li>{% endfor %}</ul>
   </section>
   {% endif %}
 
-  <section class="card stack">
-    <h2>Заказчик</h2>
+  <section class="card stack sec sec-client">
+    <h2>👤 Заказчик</h2>
     {% if o.client_name or verdict %}
       <div class="row">
         <b class="client-name">{{ o.client_name or "Имя скрыто" }}</b>
@@ -87,8 +88,8 @@
     {% endif %}
   </section>
 
-  <section class="card stack">
-    <h2>Условия</h2>
+  <section class="card stack sec sec-terms">
+    <h2>📋 Условия</h2>
     <dl class="facts">
       <dt>Откуда</dt><dd>{{ o.source }}{% if o.category %} · {{ o.category }}{% endif %}</dd>
       <dt>Опубликован</dt><dd>{{ o.published_at.replace("T", " ")[:16] if o.published_at else "неизвестно" }}{% if o.published_at %} · {{ o.published_at | ago }}{% endif %}</dd>
@@ -102,7 +103,7 @@
   </div>
 
   <div class="stack">
-  <section class="card stack ai-box" id="ai">
+  <section class="card stack sec sec-ai" id="ai">
     <h2>🤖 Разбор нейросетью
       {% if o.ai_score is not none %}<span class="badge ai">{{ ten(o.ai_score) }}/10{% if o.ai_hot %} · брать сейчас{% endif %}</span>{% endif %}</h2>
     {% if ai_msg %}<p class="flash" role="alert">{{ ai_msg }}</p>{% endif %}
@@ -113,13 +114,15 @@
         {% if o.ai_days %}<span>⏳ <b>{{ o.ai_days }}</b></span>{% endif %}
       </div>
       {% if o.ai_risks %}<p class="muted small">⚠️ {{ o.ai_risks }}</p>{% endif %}
-      <div class="row"><b>Готовый отклик</b> <span class="muted small">— представление + текст под заказ</span><span class="spacer"></span>
+      <div class="reply-box stack">
+      <div class="row"><b>📨 Готовый отклик</b> <span class="muted small">— представление + текст под заказ</span><span class="spacer"></span>
         <button type="button" class="btn btn-sm btn-primary" data-copy="ai-reply">Копировать</button></div>
       <p class="tpl-body" id="ai-reply">{{ ready }}</p>
       <div class="row">
         <form method="post" action="/orders/{{ o.id }}/rewrite"><input type="hidden" name="mode" value="short"><button class="btn btn-sm">✂️ Короче</button></form>
         <form method="post" action="/orders/{{ o.id }}/rewrite"><input type="hidden" name="mode" value="long"><button class="btn btn-sm">📝 Подробнее</button></form>
         <form method="post" action="/orders/{{ o.id }}/ai"><button class="btn btn-sm">↻ Написать заново</button></form>
+      </div>
       </div>
     {% elif ai_key %}
       <p class="muted">Нейросеть оценит, стоит ли браться, прикинет цену и срок и напишет отклик под этот заказ.</p>
@@ -130,7 +133,7 @@
   </section>
 
   {% if ai_key %}
-  <section class="card stack ai-box" id="advice">
+  <section class="card stack sec sec-advice" id="advice">
     <h2>💡 Совет ИИ</h2>
     {% if o.ai_advice %}
       <p class="tpl-body">{{ o.ai_advice }}</p>
@@ -141,7 +144,7 @@
     {% endif %}
   </section>
 
-  <section class="card stack ai-box" id="answer">
+  <section class="card stack sec sec-answer" id="answer">
     <h2>💬 Ответ заказчику</h2>
     {% if o.ai_answer %}
       <p class="muted small">Заказчик: «{{ o.ai_question }}»</p>
@@ -157,8 +160,9 @@
   </section>
   {% endif %}
 
-  <section class="card stack">
-    <h2>Шаблоны под этот заказ <a href="/templates">изменить →</a></h2>
+  <section class="card stack sec sec-tpl">
+    <h2>📝 Шаблоны под этот заказ <a href="/templates">изменить →</a></h2>
+    <details class="stack"><summary>Показать шаблоны ({{ tpl_rows | length }})</summary>
     <p class="muted small">Имя заказчика, задача, срок и цена уже подставлены. Подходящие по нише — сверху.</p>
     {% for t, text, fits in tpl_rows %}
       <div class="stack" style="gap: 6px">
@@ -170,6 +174,7 @@
         <p class="tpl-body" id="tpl-{{ t.id }}">{{ text }}</p>
       </div>
     {% else %}<p class="muted">Шаблонов пока нет</p>{% endfor %}
+    </details>
   </section>
   </div>
 </div>

@@ -2,6 +2,8 @@
 import asyncio
 import hashlib
 import hmac
+import os
+import subprocess
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -120,6 +122,30 @@ async def home(request: web.Request):
                    key=lambda o: sources.order_rank(o, now))[:5],
         last_poll=db.get_setting("last_poll"), last_error=db.get_setting("last_error"),
     )
+
+
+def chrome_path() -> str:
+    """Где установлен Google Chrome ('' — не найден)."""
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        if base := os.environ.get(var):
+            path = Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"
+            if path.is_file():
+                return str(path)
+    return ""
+
+
+async def open_chrome(request: web.Request):
+    """Ссылка на Profi.ru открывается в Chrome (там выполнен вход), каким бы браузером ни смотрели админку.
+    Открываются только адреса profi.ru: адрес приходит из страницы, чужое запускать нельзя."""
+    url = str((await request.post()).get("url", ""))
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not (host == "profi.ru" or host.endswith(".profi.ru")):
+        raise web.HTTPBadRequest()
+    if not (chrome := chrome_path()):
+        raise web.HTTPNotFound(text="Chrome не найден")
+    subprocess.Popen([chrome, parts.geturl()])  # без оболочки: адрес передаётся одним аргументом
+    return web.json_response({"ok": True})
 
 
 async def pulse(request: web.Request):
@@ -571,7 +597,7 @@ def create_app() -> web.Application:
     app = web.Application(middlewares=[auth])
     app.add_routes([
         web.get("/login", login), web.post("/login", login), web.post("/logout", logout),
-        web.get("/", home), web.get("/api/pulse", pulse), web.get("/analytics", analytics), web.get("/clients", clients), web.get("/search", search),
+        web.get("/", home), web.get("/api/pulse", pulse), web.post("/open-chrome", open_chrome), web.get("/analytics", analytics), web.get("/clients", clients), web.get("/search", search),
         web.get("/orders", orders), web.post("/orders/status", order_status),
         web.post("/orders/{id:\\d+}/respond", order_respond), web.get("/orders/{id:\\d+}", order_page),
         web.post("/orders/{id:\\d+}/ai", order_ai), web.post("/orders/{id:\\d+}/advice", order_advice),

@@ -529,6 +529,15 @@ async def check_web():
                      *(f"/finance?tab={t}" for t in ("forecast", "payments", "awaiting", "potential", "workload", "closed"))):
             resp = await client.get(path)
             assert resp.status == 200, (path, resp.status, (await resp.text())[:300])
+        import web as _web
+        _opened = []
+        _real = _web.subprocess.Popen, _web.chrome_path
+        _web.subprocess.Popen, _web.chrome_path = _opened.append, lambda: "chrome.exe"
+        assert (await client.post("/open-chrome", data={"url": "https://profi.ru/backoffice/n.php?o=1"})).status == 200
+        for _bad in ("https://evil.ru/", "https://profi.ru.evil.ru/", "http://profi.ru/", "--flag", ""):
+            assert (await client.post("/open-chrome", data={"url": _bad})).status == 400, _bad
+        assert _opened == [["chrome.exe", "https://profi.ru/backoffice/n.php?o=1"]]          # открыли только Profi
+        _web.subprocess.Popen, _web.chrome_path = _real
         _p = await (await client.get("/api/pulse")).json()
         assert _p["v"] == db.pulse() and "data-live" in await (await client.get("/orders")).text()
         _before = db.pulse()

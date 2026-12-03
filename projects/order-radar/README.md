@@ -81,3 +81,5 @@ static/      — стили и скрипт копирования
 ## Автозапуск
 
 Задача Windows «LastixParser Radar» запускает `autostart.ps1` при входе в систему (скрыто, лог — `radar.log`). Выключить: `Disable-ScheduledTask 'LastixParser Radar'`, остановить сейчас: `Stop-ScheduledTask 'LastixParser Radar'` и завершить python.
+
+Ссылки на Profi.ru из админки открываются в Google Chrome на компьютере, где запущен радар.

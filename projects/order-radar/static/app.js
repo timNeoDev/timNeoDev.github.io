@@ -39,6 +39,18 @@ if (document.body.hasAttribute('data-live')) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }
 
+// Ссылки на Profi.ru всегда открываем в Chrome: радар на этом же компьютере запускает его сам
+document.addEventListener('click', async e => {
+  const link = e.target.closest('a[href^="https://profi.ru/"], a[href^="https://www.profi.ru/"]');
+  if (!link) return;
+  e.preventDefault();
+  try {
+    const r = await fetch('/open-chrome', {method: 'POST', credentials: 'same-origin', body: new URLSearchParams({url: link.href})});
+    if (r.ok) return;
+  } catch (err) { /* ниже откроем обычным способом */ }
+  location.href = link.href;
+});
+
 // Подтверждение удаления
 document.querySelectorAll('form[data-confirm]').forEach(form => {
   form.addEventListener('submit', e => {
