@@ -339,9 +339,9 @@ def upsert_order(o: dict, matched: list[str]) -> int | None:
         # просмотры и отклики только растут — не затираем нулями, если источник их в этот раз не отдал;
         # сведения о заказчике обновляем, только если биржа их прислала
         conn.execute("UPDATE orders SET views = MAX(views, :views), offers = MAX(offers, :offers), budget = :budget, "
-                     "budget_max = :budget_max, "
+                     "budget_max = :budget_max, category = CASE WHEN source = 'Profi.ru' THEN :category ELSE category END, "
                      + ", ".join(f"{k} = COALESCE(:{k}, {k})" for k in CLIENT_KEYS) + " WHERE link = :link",
-                     {**client, **{k: o[k] for k in ("views", "offers", "budget", "budget_max", "link")}})
+                     {**client, **{k: o[k] for k in ("views", "offers", "budget", "budget_max", "category", "link")}})
         return None
 
 

@@ -46,7 +46,7 @@ def format_order(o) -> str:
     score = sources.chance(o, now)
     views, offers = sources.counts(o)
     rank = sources.order_rank(o, now)
-    head = (f"⭐ <b>ТОП-ЗАКАЗ</b> · {escape(o['source'])}", f"🔥 <b>ГОРЯЧИЙ</b> · {escape(o['source'])}",
+    head = ("⭐ <b>ТОП-ЗАКАЗ ОТ ПРОФИ</b>", f"🔥 <b>ГОРЯЧИЙ</b> · {escape(o['source'])}",
             f"📥 <b>{escape(o['source'])}</b>")[rank]
     if o["category"]:
         head += f" · {escape(o['category'][:60])}"
@@ -200,7 +200,7 @@ def weekly_text() -> str:
             f"🏆 Больше всего заказов: {cur['best_source']}\n\n"
             + ("Откликов не было — загляните в /orders, там ждут свежие заказы." if not cur["responses"] else
                "Так держать! 💪" if cur["income"] >= prev["income"] and cur["income"] else
-               "Совет: откликайтесь на ⭐ ТОП и 🔥 заказы с оценкой ИИ 7+ — у них самый высокий шанс."))
+               "Совет: откликайтесь на ⭐ топ-заказы Профи и 🔥 горячие (ИИ 9–10) — у них самый высокий шанс."))
 
 
 NUDGE_TEMPLATE = ("Здравствуйте! Подскажите, пожалуйста, задача ещё актуальна? Готов приступить в ближайшее время "

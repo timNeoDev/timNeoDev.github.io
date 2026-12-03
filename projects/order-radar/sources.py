@@ -10,7 +10,7 @@ import aiohttp
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
-from config import (FL_FEEDS, HIRING_WORDS, HOT_MAX_AGE_MIN, HOT_MAX_OFFERS, KWORK_PAGES, KWORK_URL,
+from config import (FL_FEEDS, HIRING_WORDS, HOT_MAX_AGE_HOURS, HOT_MIN_SCORE, PROFI_TOP_BADGE, KWORK_PAGES, KWORK_URL,
                     TG_KEYWORD_ZONE, TG_MAX_AGE_DAYS, USD_RUB,
                     TG_AD_WORDS, TG_OTHER_ROLES, TG_STRONG_WORDS, TG_WEAK_WORDS)
 
@@ -126,28 +126,26 @@ def msk_now() -> datetime:
 
 
 def is_top(order) -> bool:
-    """ТОП — нейросеть оценила заказ на 9–10 из 10: подписываем «топ», а не «горячий»."""
-    ai = field(order, "ai_score")
-    return ai is not None and ten(ai) >= 9
+    """Топ-заказ — только тот, который пометила сама Profi.ru (значок «Топ-заказ» попадает в категорию)."""
+    return order["source"] == "Profi.ru" and PROFI_TOP_BADGE in (field(order, "category") or "")
 
 
 def order_rank(order, now: datetime) -> int:
-    """0 — ТОП, 1 — горячий, 2 — обычный (для сортировки: топ выше горячих)."""
+    """0 — топ-заказ от Profi, 1 — горячий, 2 — обычный (для сортировки)."""
     return 0 if is_top(order) else 1 if is_hot(order, now) else 2
 
 
 def order_mark(order, now: datetime) -> str:
-    """Метка заказа для показа: «⭐ ТОП», «🔥 горячий» или ''."""
-    return ("⭐ ТОП", "🔥 горячий", "")[order_rank(order, now)]
+    """Метка заказа для показа или ''."""
+    return ("⭐ топ-заказ от Профи", "🔥 горячий", "")[order_rank(order, now)]
 
 
 def is_hot(order, now: datetime) -> bool:
-    if not order["published_at"]:
+    """Горячий — только с оценкой ИИ 9–10 из 10 и пока свежий (иначе старые навсегда застрянут наверху)."""
+    ai = field(order, "ai_score")
+    if ai is None or ten(ai) < HOT_MIN_SCORE or not order["published_at"]:
         return False
-    age_min = (now - datetime.fromisoformat(order["published_at"])).total_seconds() / 60
-    if field(order, "ai_hot") and age_min <= 24 * 60:  # нейросеть сказала «брать сейчас» — горячий сутки
-        return True
-    return age_min <= HOT_MAX_AGE_MIN and (order["offers"] or 0) <= HOT_MAX_OFFERS
+    return (now - datetime.fromisoformat(order["published_at"])).total_seconds() <= HOT_MAX_AGE_HOURS * 3600
 
 
 # ---------- Kwork ----------

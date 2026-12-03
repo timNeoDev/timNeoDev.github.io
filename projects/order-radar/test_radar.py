@@ -46,10 +46,17 @@ _tips = " ".join(sources.order_tips(_fresh, 100, _now))
 assert "Откликов ещё нет" in _tips and "5 мин назад" in _tips and "10% бюджета" in _tips and "закроется через 3 ч" in _tips
 assert not any("бюджета" in t for t in sources.order_tips(_fresh, 10, _now))   # 1% бюджета — не тревожим
 assert sources.fmt_duration(65) == "1 мин 5 сек" and sources.fmt_duration(90000) == "1 дн 1 ч"
-# ТОП: оценка ИИ 9–10 подписывается «топ», а не «горячий», и стоит выше горячих
-assert sources.order_mark({**_fresh, "ai_score": 92}, _now) == "⭐ ТОП"
-assert sources.order_mark({**_fresh, "ai_score": 80}, _now) == "🔥 горячий"                # свежий, 0 откликов
-assert sources.order_mark({**o, "ai_score": 50}, _now) == "" and sources.order_rank({**_fresh, "ai_score": 95}, _now) == 0
+# топ — только тот, что пометила Profi; горячий — только с оценкой ИИ 9–10
+_ptop = {**_fresh, "source": "Profi.ru", "category": "Дистанционно · Топ-заказ"}
+assert sources.order_mark(_ptop, _now) == "⭐ топ-заказ от Профи" and sources.order_rank(_ptop, _now) == 0
+assert sources.order_mark({**_fresh, "category": "Топ-заказ", "ai_score": 50}, _now) == ""     # не Profi — не топ
+assert sources.order_mark({**_fresh, "ai_score": 92}, _now) == "🔥 горячий"
+assert sources.order_mark({**_fresh, "ai_score": 80, "ai_hot": 1}, _now) == "" and sources.order_mark(_fresh, _now) == ""
+# значок «Топ-заказ» у уже сохранённого заказа Profi подхватывается при следующем опросе
+_po = {**o, "source": "Profi.ru", "link": "https://profi.ru/backoffice/n.php?o=777", "category": "Дистанционно"}
+_pid = db.upsert_order(_po, ["бот"])
+db.upsert_order({**_po, "category": "Дистанционно · Топ-заказ"}, ["бот"])
+assert sources.is_top(db.get_order(_pid))
 
 # --- FL.ru: свежая лента fl.ru/projects (RSS кешируется до часа) ---
 FL_HTML = ('<div class="x" id="project-item111"><h2><a id="prj_name_111" class="a" href="/projects/111/bot.html">Telegram-бот '
@@ -161,9 +168,10 @@ assert not profi.login_pending()
 
 # --- «горячий» заказ ---
 pub = datetime.fromisoformat(o["published_at"])
-assert sources.is_hot(o, pub + timedelta(minutes=30))
-assert not sources.is_hot(o, pub + timedelta(minutes=90))           # старше часа
-assert not sources.is_hot({**o, "offers": 10}, pub)                 # слишком много откликов
+assert sources.is_hot({**o, "ai_score": 90}, pub + timedelta(hours=5))
+assert not sources.is_hot({**o, "ai_score": 80}, pub)               # оценка ниже 9
+assert not sources.is_hot(o, pub)                                   # не разобран нейросетью
+assert not sources.is_hot({**o, "ai_score": 95}, pub + timedelta(days=4))  # уже старый
 
 # --- фильтры ---
 assert filter_order(o, ["бот"], [], 0) == ["бот"]
